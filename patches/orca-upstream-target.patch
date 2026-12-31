@@ -1,0 +1,41 @@
+diff --git a/src/shared/git/remotes/git-configured-branch-target.ts b/src/shared/git/remotes/git-configured-branch-target.ts
+--- a/src/shared/git/remotes/git-configured-branch-target.ts
++++ b/src/shared/git/remotes/git-configured-branch-target.ts
+@@ -260,13 +260,17 @@
+   if (branchRef === branch) {
+     return true
+   }
+-  // branch.merge belongs to branch.remote; origin and upstream are base remotes, not contributor forks.
+-  if (
+-    pushRemote.remote === 'origin' ||
+-    pushRemote.remote === 'upstream' ||
+-    pushRemote.branchRemote !== pushRemote.remote
+-  ) {
++  // branch.merge belongs to branch.remote. A remote named upstream remains a protected base remote.
++  if (pushRemote.branchRemote !== pushRemote.remote || pushRemote.remote === 'upstream') {
+     return false
++  }
++  if (pushRemote.remote === 'origin') {
++    const mode = await getGitConfigValue(runGit, 'push.default')
++    if (mode !== 'upstream' && mode !== 'tracking') {
++      return false
++    }
++    // A recorded base on a different remote never exempts origin's default branch.
++    return !(await isRemoteDefaultBranch(runGit, 'origin', branchRef, { verifyRemoteHead }))
+   }
+   // Guard default branches on other remotes unless a recorded base on a different remote marks a fork PR.
+   return !(
+diff --git a/src/shared/git/remotes/git-effective-upstream.ts b/src/shared/git/remotes/git-effective-upstream.ts
+--- a/src/shared/git/remotes/git-effective-upstream.ts
++++ b/src/shared/git/remotes/git-effective-upstream.ts
+@@ -159,7 +159,9 @@
+     // Legacy worktrees tracked origin/main while publishing same-name branches; pull/sync must follow the existing publish branch.
+     if (
+       configured.remoteName === 'origin' &&
+-      (await remoteTrackingRefExists(runGit, configured.remoteName, currentBranchName))
++      (await remoteTrackingRefExists(runGit, configured.remoteName, currentBranchName)) &&
++      (await resolveConfiguredBranchPushTarget(runGit, currentBranchName))?.upstreamName !==
++        configured.upstreamName
+     ) {
+       return {
+         upstreamName: `${configured.remoteName}/${currentBranchName}`,
